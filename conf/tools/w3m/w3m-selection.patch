@@ -1,0 +1,488 @@
+diff --git a/display.c b/display.c
+index 93b6f5a..c9ddeb2 100644
+--- a/display.c
++++ b/display.c
+@@ -689,6 +689,7 @@ redrawLine(Buffer *buf, Line *l, int i)
+ {
+     int j, pos, rcol, ncol, delta = 1;
+     int column = buf->currentColumn;
++    int sel_start = 0, sel_end = -1, in_sel = FALSE;
+     char *p;
+     Lineprop *pr;
+ #ifdef USE_ANSI_COLOR
+@@ -745,6 +746,7 @@ redrawLine(Buffer *buf, Line *l, int i)
+ 	pc = NULL;
+ #endif
+     rcol = COLPOS(l, pos);
++    in_sel = selection_line_range(buf, l, &sel_start, &sel_end);
+ 
+     for (j = 0; rcol - column < buf->COLS && pos + j < l->len; j += delta) {
+ #ifdef USE_COLOR
+@@ -780,10 +782,13 @@ redrawLine(Buffer *buf, Line *l, int i)
+ 		addChar(' ', 0);
+ 	}
+ 	else {
++	    Lineprop mode = pr[j];
++	    if (in_sel && pos + j >= sel_start && pos + j <= sel_end)
++		mode |= PE_MARK;
+ #ifdef USE_M17N
+-	    addMChar(&p[j], pr[j], delta);
++	    addMChar(&p[j], mode, delta);
+ #else
+-	    addChar(p[j], pr[j]);
++	    addChar(p[j], mode);
+ #endif
+ 	}
+ 	rcol = ncol;
+@@ -920,6 +925,7 @@ redrawLineRegion(Buffer *buf, Line *l, int i, int bpos, int epos)
+ {
+     int j, pos, rcol, ncol, delta = 1;
+     int column = buf->currentColumn;
++    int sel_start = 0, sel_end = -1, in_sel = FALSE;
+     char *p;
+     Lineprop *pr;
+ #ifdef USE_ANSI_COLOR
+@@ -944,6 +950,7 @@ redrawLineRegion(Buffer *buf, Line *l, int i, int bpos, int epos)
+ 	pc = NULL;
+ #endif
+     rcol = COLPOS(l, pos);
++    in_sel = selection_line_range(buf, l, &sel_start, &sel_end);
+     bcol = bpos - pos;
+     ecol = epos - pos;
+ 
+@@ -983,12 +990,16 @@ redrawLineRegion(Buffer *buf, Line *l, int i, int bpos, int epos)
+ 		for (; rcol < ncol; rcol++)
+ 		    addChar(' ', 0);
+ 	    }
+-	    else
++	    else {
++		Lineprop mode = pr[j];
++		if (in_sel && pos + j >= sel_start && pos + j <= sel_end)
++		    mode |= PE_MARK;
+ #ifdef USE_M17N
+-		addMChar(&p[j], pr[j], delta);
++		addMChar(&p[j], mode, delta);
+ #else
+-		addChar(p[j], pr[j]);
++		addChar(p[j], mode);
+ #endif
++	    }
+ 	}
+ 	rcol = ncol;
+     }
+diff --git a/fm.h b/fm.h
+index cb05cc1..39f878c 100644
+--- a/fm.h
++++ b/fm.h
+@@ -965,6 +965,7 @@ global char *ExtBrowser6 init(NULL);
+ global char *ExtBrowser7 init(NULL);
+ global char *ExtBrowser8 init(NULL);
+ global char *ExtBrowser9 init(NULL);
++global char *CopyCommand init("xclip -selection clipboard");
+ global int BackgroundExtViewer init(TRUE);
+ global int disable_secret_security_check init(FALSE);
+ global char *passwd_file init(PASSWD_FILE);
+diff --git a/istream.c b/istream.c
+index 711d9c0..55f0d8b 100644
+--- a/istream.c
++++ b/istream.c
+@@ -476,7 +476,11 @@ ssl_get_certificate(SSL * ssl, char *hostname)
+ 
+     if (ssl == NULL)
+ 	return NULL;
++#if OPENSSL_VERSION_NUMBER >= 0x30000000L
++    x = SSL_get1_peer_certificate(ssl);
++#else
+     x = SSL_get_peer_certificate(ssl);
++#endif
+     if (x == NULL) {
+ 	if (accept_this_site
+ 	    && strcasecmp(accept_this_site->ptr, hostname) == 0)
+diff --git a/main.c b/main.c
+index 24422e4..e13167b 100644
+--- a/main.c
++++ b/main.c
+@@ -109,6 +109,13 @@ static int display_ok = FALSE;
+ static void do_dump(Buffer *);
+ int prec_num = 0;
+ int prev_key = -1;
++
++/* Text selection state (Shift+arrows / COPY_SELECTION) */
++static Buffer *select_buf = NULL;
++static Line *select_anchor_line = NULL;
++static int select_anchor_pos = 0;
++static int select_active = FALSE;
++static void reset_selection(void);
+ int on_target = 1;
+ static int add_download_list = FALSE;
+ static char *session_file;
+@@ -119,6 +126,7 @@ void set_buffer_environ(Buffer *);
+ static void save_buffer_position(Buffer *buf);
+ 
+ static void _followForm(int);
++static void invoke_browser(const char *url);
+ static void _goLine(const char *);
+ static void _newT(void);
+ static void followTab(TabBuffer * tab);
+@@ -1540,6 +1548,16 @@ escKeyProc(int c, int esc, unsigned char *map)
+ DEFUN(escmap, ESCMAP, "ESC map")
+ {
+     char c;
++
++    if (!tty_input_pending(200)) {
++	if (select_active) {
++	    reset_selection();
++	    displayBuffer(Currentbuf, B_FORCE_REDRAW);
++	}
++	else
++	    quitfm();
++	return;
++    }
+ #ifdef USE_MOUSE
+     if (use_mouse)
+ 	mouse_active();
+@@ -1568,13 +1586,45 @@ DEFUN(escbmap, ESCBMAP, "ESC [ map")
+ void
+ escdmap(char c)
+ {
+-    int d;
++    int d, m;
+     d = (int)c - (int)'0';
+     c = getch();
+     if (IS_DIGIT(c)) {
+ 	d = d * 10 + (int)c - (int)'0';
+ 	c = getch();
+     }
++    if (c == ';') {
++	/* xterm-style CSI <n> ; <modifier> <final> */
++	m = 0;
++	c = getch();
++	while (IS_DIGIT(c)) {
++	    m = m * 10 + (int)c - (int)'0';
++	    c = getch();
++	}
++	if (m == 2) {		/* Shift */
++	    switch (c) {
++	    case 'A':
++		escKeyProc(90, K_ESCD, EscDKeymap);
++		return;
++	    case 'B':
++		escKeyProc(91, K_ESCD, EscDKeymap);
++		return;
++	    case 'C':
++		escKeyProc(92, K_ESCD, EscDKeymap);
++		return;
++	    case 'D':
++		escKeyProc(93, K_ESCD, EscDKeymap);
++		return;
++	    case 'H':
++		escKeyProc(94, K_ESCD, EscDKeymap);
++		return;
++	    case 'F':
++		escKeyProc(95, K_ESCD, EscDKeymap);
++		return;
++	    }
++	}
++	return;
++    }
+     if (c == '~')
+ 	escKeyProc(d, K_ESCD, EscDKeymap);
+ }
+@@ -2460,6 +2510,204 @@ DEFUN(movR1, MOVE_RIGHT1, "Cursor right. With edge touched, slide")
+     _movR(1);
+ }
+ 
++static void
++reset_selection(void)
++{
++    select_buf = NULL;
++    select_anchor_line = NULL;
++    select_anchor_pos = 0;
++    select_active = FALSE;
++}
++
++/* Return the document-ordered selection range. */
++static int
++get_selection_range(Line **start_line, int *start_pos, Line **end_line,
++		    int *end_pos)
++{
++    Line *a, *b, *l;
++    int ap, bp, found = FALSE;
++
++    if (!select_active || select_buf != Currentbuf ||
++	Currentbuf->firstLine == NULL)
++	return FALSE;
++    a = select_anchor_line;
++    ap = select_anchor_pos;
++    b = Currentbuf->currentLine;
++    bp = Currentbuf->pos;
++    if (a == NULL || b == NULL)
++	return FALSE;
++    if (a == b) {
++	*start_line = *end_line = a;
++	*start_pos = (ap < bp) ? ap : bp;
++	*end_pos = (ap < bp) ? bp : ap;
++	return TRUE;
++    }
++    for (l = Currentbuf->firstLine; l != NULL; l = l->next) {
++	if (l == a) {
++	    if (!found) {
++		*start_line = l;
++		*start_pos = ap;
++		found = TRUE;
++	    }
++	    else {
++		*end_line = l;
++		*end_pos = ap;
++		return TRUE;
++	    }
++	}
++	if (l == b) {
++	    if (!found) {
++		*start_line = l;
++		*start_pos = bp;
++		found = TRUE;
++	    }
++	    else {
++		*end_line = l;
++		*end_pos = bp;
++		return TRUE;
++	    }
++	}
++    }
++    return FALSE;
++}
++
++/* Is line l part of the active selection?  If so, return the inclusive
++ * character range [*start, *end] on that line. */
++int
++selection_line_range(Buffer *buf, Line *l, int *start, int *end)
++{
++    Line *sl, *el, *p;
++    int sp, ep;
++
++    if (buf != Currentbuf)
++	return FALSE;
++    if (!get_selection_range(&sl, &sp, &el, &ep))
++	return FALSE;
++    *start = 0;
++    *end = l->len - 1;
++    for (p = sl; p != NULL; p = p->next) {
++	if (p == l) {
++	    if (p == sl)
++		*start = sp;
++	    if (p == el)
++		*end = ep;
++	    return TRUE;
++	}
++	if (p == el)
++	    break;
++    }
++    return FALSE;
++}
++
++static void
++begin_selection(void)
++{
++    Line *l;
++
++    if (select_active && select_buf == Currentbuf) {
++	for (l = Currentbuf->firstLine; l != NULL; l = l->next)
++	    if (l == select_anchor_line)
++		return;
++    }
++    select_buf = Currentbuf;
++    select_anchor_line = Currentbuf->currentLine;
++    select_anchor_pos = Currentbuf->pos;
++    select_active = TRUE;
++}
++
++static void
++selection_move(int direction)
++{
++    if (Currentbuf->firstLine == NULL)
++	return;
++    begin_selection();
++    switch (direction) {
++    case 0:
++	cursorLeft(Currentbuf, 1);
++	break;
++    case 1:
++	cursorRight(Currentbuf, 1);
++	break;
++    case 2:
++	cursorUp(Currentbuf, 1);
++	break;
++    case 3:
++	cursorDown(Currentbuf, 1);
++	break;
++    }
++    displayBuffer(Currentbuf, B_FORCE_REDRAW);
++}
++
++DEFUN(selL, SELECT_LEFT, "Extend selection left")
++{
++    selection_move(0);
++}
++
++DEFUN(selR, SELECT_RIGHT, "Extend selection right")
++{
++    selection_move(1);
++}
++
++DEFUN(selU, SELECT_UP, "Extend selection up")
++{
++    selection_move(2);
++}
++
++DEFUN(selD, SELECT_DOWN, "Extend selection down")
++{
++    selection_move(3);
++}
++
++DEFUN(copySel, COPY_SELECTION, "Copy selected text to the clipboard")
++{
++    Line *l, *sl = NULL, *el = NULL;
++    int sp = 0, ep = 0, i;
++    Str text;
++    FILE *f;
++    char *tmpf, *cmd;
++
++    text = Strnew();
++    if (get_selection_range(&sl, &sp, &el, &ep)) {
++	for (l = sl; l != NULL; l = l->next) {
++	    int from = (l == sl) ? sp : 0;
++	    int to = (l == el) ? ep : l->len - 1;
++	    if (from < 0)
++		from = 0;
++	    if (to >= l->len)
++		to = l->len - 1;
++	    for (i = from; i <= to; i++)
++		Strcat_char(text, l->lineBuf[i]);
++	    if (l == el)
++		break;
++	    Strcat_char(text, '\n');
++	}
++    }
++    else {
++	char *word = GetWord(Currentbuf);
++	if (word != NULL)
++	    Strcat_charp(text, word);
++    }
++    if (text->length == 0) {
++	disp_message_nsec("No text selected", TRUE, 1, FALSE, FALSE);
++	return;
++    }
++    tmpf = tmpfname(TMPF_DFL, NULL)->ptr;
++    f = fopen(tmpf, "w");
++    if (f == NULL) {
++	disp_message_nsec("Can't create temporary file", TRUE, 1, FALSE, FALSE);
++	return;
++    }
++    fwrite(text->ptr, 1, text->length, f);
++    fclose(f);
++    cmd = myExtCommand(CopyCommand, shell_quote(tmpf), TRUE)->ptr;
++    mySystem(cmd, FALSE);
++    unlink(tmpf);
++    reset_selection();
++    displayBuffer(Currentbuf, B_FORCE_REDRAW);
++    disp_message_nsec(Sprintf("Copied %d bytes", text->length)->ptr,
++		      TRUE, 1, FALSE, FALSE);
++}
++
+ /* movLW, movRW */
+ /*
+  * From: Takashi Nishimoto <g96p0935@mse.waseda.ac.jp> Date: Mon, 14 Jun
+@@ -3157,6 +3405,7 @@ DEFUN(followA, GOTO_LINK, "Follow current hyperlink in a new buffer")
+     int x = 0, y = 0, map = 0;
+ #endif
+     char *url;
++    char *browser = getenv("BROWSER");
+ 
+     if (Currentbuf->firstLine == NULL)
+ 	return;
+@@ -3183,6 +3432,14 @@ DEFUN(followA, GOTO_LINK, "Follow current hyperlink in a new buffer")
+ 	_followForm(FALSE);
+ 	return;
+     }
++    if (browser != NULL && *browser != '\0' && *a->url != '#') {
++	char *saved_cmd_data = CurrentCmdData;
++	parseURL2(a->url, &u, baseURL(Currentbuf));
++	CurrentCmdData = browser;
++	invoke_browser(parsedURL2Str(&u)->ptr);
++	CurrentCmdData = saved_cmd_data;
++	return;
++    }
+     if (*a->url == '#') {	/* index within this buffer */
+ 	gotoLabel(a->url + 1);
+ 	return;
+diff --git a/proto.h b/proto.h
+index 6537735..2054c16 100644
+--- a/proto.h
++++ b/proto.h
+@@ -46,6 +46,12 @@ extern void movU(void);
+ extern void movU1(void);
+ extern void movR(void);
+ extern void movR1(void);
++extern void selL(void);
++extern void selR(void);
++extern void selU(void);
++extern void selD(void);
++extern void copySel(void);
++extern int selection_line_range(Buffer *buf, Line *l, int *start, int *end);
+ extern void movLW(void);
+ extern void movRW(void);
+ extern void qquitfm(void);
+@@ -488,6 +494,7 @@ extern void term_title(const char *s);
+ extern void toggle_stand(void);
+ extern void bell(void);
+ extern int sleep_till_anykey(int sec, int purge);
++extern int tty_input_pending(int msec);
+ #ifdef USE_IMAGE
+ extern void touch_cursor(void);
+ #endif
+diff --git a/rc.c b/rc.c
+index 0b64354..01ac951 100644
+--- a/rc.c
++++ b/rc.c
+@@ -169,6 +169,7 @@ static int OptionEncode = FALSE;
+ #define CMT_EXTBRZ7      N_("7th external browser")
+ #define CMT_EXTBRZ8      N_("8th external browser")
+ #define CMT_EXTBRZ9      N_("9th external browser")
++#define CMT_COPYCMD      N_("Clipboard copy command")
+ #define CMT_DISABLE_SECRET_SECURITY_CHECK	N_("Disable secret file security check")
+ #define CMT_PASSWDFILE	 N_("Password file")
+ #define CMT_PRE_FORM_FILE	N_("File for setting form on loading")
+@@ -637,6 +638,8 @@ struct param_ptr params6[] = {
+      NULL},
+     {"extbrowser9", P_STRING, PI_TEXT, (void *)&ExtBrowser9, CMT_EXTBRZ9,
+      NULL},
++    {"copycommand", P_STRING, PI_TEXT, (void *)&CopyCommand, CMT_COPYCMD,
++     NULL},
+     {"bgextviewer", P_INT, PI_ONOFF, (void *)&BackgroundExtViewer,
+      CMT_BGEXTVIEW, NULL},
+     {"use_lessopen", P_INT, PI_ONOFF, (void *)&use_lessopen, CMT_USE_LESSOPEN,
+diff --git a/terms.c b/terms.c
+index b12967a..722b99c 100644
+--- a/terms.c
++++ b/terms.c
+@@ -2256,6 +2256,19 @@ skip_escseq(void)
+     }
+ }
+ 
++int
++tty_input_pending(int msec)
++{
++    fd_set rfd;
++    struct timeval tim;
++
++    FD_ZERO(&rfd);
++    FD_SET(tty, &rfd);
++    tim.tv_sec = msec / 1000;
++    tim.tv_usec = (msec % 1000) * 1000;
++    return select(tty + 1, &rfd, NULL, NULL, &tim) > 0;
++}
++
+ int
+ sleep_till_anykey(int sec, int purge)
+ {

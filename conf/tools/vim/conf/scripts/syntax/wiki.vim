@@ -1,1 +1,1 @@
-/home/yx/etc/dev/omni/tools/tools/wiki/utils/syntax/wiki.vim
+/home/yx/etc/dev/omni/wiki/utils/vim/syntax/wiki.vim

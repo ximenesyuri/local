@@ -1,0 +1,39 @@
+# Appearance & Terminal Colors (adapts to your terminal's native theme)
+color 1
+basic_color terminal
+bg_color terminal
+anchor_color cyan
+image_color green
+form_color yellow
+mark_color magenta
+active_style 1
+active_color cyan
+visited_anchor 1
+visited_color blue
+
+# Link & Layout Formatting
+display_link_number 1
+decode_url 1
+display_lineinfo 1
+show_lnum 0
+fold_line 1
+indent_incr 2
+pixel_per_char 8
+
+# Encoding & Search
+document_charset UTF-8
+system_charset UTF-8
+display_charset UTF-8
+wrap_search 1
+ignorecase_search 1
+
+# Disable Confirmations & Network Clutter for Fast Email Paging
+confirm_qq 0
+close_tab_back 1
+use_mouse 1
+use_cookie 0
+no_cache 1
+extbrowser xdg-open
+
+# Clipboard command used by COPY_SELECTION (receives the text on stdin)
+copycommand xclip -selection clipboard

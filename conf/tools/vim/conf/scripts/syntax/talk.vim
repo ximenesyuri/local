@@ -20,11 +20,8 @@ syntax region talkItalic matchgroup=talkItalicDelim start=/_/ skip=/\\_/ end=/_/
 " bold: "__<text>__" (added concealends)
 syntax region talkBold matchgroup=talkBoldDelim start=/__/ skip=/\\_/ end=/__/ concealends
 
-" delimiters: "(", ")", "'"
-syntax match talkDelimiter /[()"']/ containedin=ALL
-
 " preformatted: "`<text>`" (added concealends)
-syntax region talkCode matchgroup=talkCodeDelim start=/`/ skip=/\\`/ end=/`/ concealends
+syntax region talkCode matchgroup=talkCodeDelim start=/`\@<!``\@!/ skip=/\\`/ end=/`/ oneline concealends containedin=talkTitleText,talkItalic,talkBold
 
 " marked: "==<text>==" (added conceal to Delim)
 syntax match talkMarkFull /==.\{-}==/ contains=talkMarkDelim,talkMarkValue
@@ -35,14 +32,6 @@ syntax match talkMarkValue /\(==\)\@<=.\{-}\ze==/ contained
 syntax match talkUnderlineFull /+.\{-}+/ contains=talkUnderlineDelim,talkUnderlineValue
 syntax match talkUnderlineDelim /+/ contained conceal
 syntax match talkUnderlineValue /\(+\)\@<=.\{-}\ze+/ contained
-
-" tagged: "=<tag>=<text>==" (added conceal to Delim and End)
-syntax match talkTagFull /=[^=]\+=.\{-}==/ contains=talkTagStart,talkTagValue,talkTagEnd
-syntax match talkTagStart /=[^=]\+=/ contained contains=talkTagDelim,talkTagLabel
-syntax match talkTagDelim /=/ contained conceal
-syntax match talkTagLabel /[^=]\+/ contained
-syntax match talkTagValue /\(=[^=]\+=\)\@<=.\{-}\ze==/ contained
-syntax match talkTagEnd /==/ contained conceal
 
 " link: "[<label>](<url>)" (added concealends to text, conceal to url)
 syntax match talkLinkFull /\[.\{-}\](.\{-})/ contains=talkLinkText,talkLinkUrl
@@ -93,5 +82,8 @@ hi link talkMarkValue Highlight
 " ++something++
 hi link talkUnderlineDelim Comment
 hi link talkUnderlineValue Underlined
+
+hi link talkCodeDelim Comment
+hi talkCode ctermfg=13 ctermbg=8
 
 setlocal conceallevel=2

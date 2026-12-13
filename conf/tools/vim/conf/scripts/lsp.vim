@@ -4,7 +4,6 @@ function! g:SmartTab()
         return ""
     endif
     
-    " Safely invoke defs completion
     if exists('*g:TriggerDefsComplete') && g:TriggerDefsComplete()
         return ""
     endif
@@ -63,20 +62,27 @@ function! s:__lsp__(auto, snips)
     endfunction
 
     function! l:lsp.options(auto, snips) dict
-        if exists('*LspOptionsSet') && !exists('g:lsp_options_set')
-            let g:lsp_options_set = 1
-            call LspOptionsSet(#{
-                \ autoComplete: a:auto,
-                \ snippetSupport: a:snips,
-                \ showDiagWithVirtualText: v:false,
-                \ showDiagInPopup: v:true,
-                \ showDiagOnStatusLine: v:true,
-                \ showSignature: v:true,
-                \ showSignatureDocs: v:true,
-                \ diagSignErrorText: '>>',
-                \ ultisnipsSupport: v:true,
-                \ popupBorder: v:true
-                \ })
+        let s:lsp_opts = #{
+            \ autoComplete: a:auto,
+            \ omniComplete: v:true,
+            \ snippetSupport: a:snips,
+            \ showDiagWithVirtualText: v:false,
+            \ showDiagInPopup: v:true,
+            \ showDiagOnStatusLine: v:true,
+            \ showSignature: v:true,
+            \ showSignatureDocs: v:true,
+            \ diagSignErrorText: '>>',
+            \ ultisnipsSupport: v:true,
+            \ popupBorder: v:true
+            \ }
+
+        if exists('*LspOptionsSet')
+            call LspOptionsSet(s:lsp_opts)
+        else
+            augroup InitLspOptions
+                autocmd!
+                autocmd User LspSetup call LspOptionsSet(s:lsp_opts)
+            augroup END
         endif
     endfunction  
 

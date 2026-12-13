@@ -8,7 +8,7 @@ __prompt(){
 
 __export() {
     export EDITOR=vim
-    export BROWSER=firefox
+    export BROWSER=librewolf
     export ETC=$HOME/etc
     export DEV=$ETC/dev
     export VOR=$DEV/vor
@@ -23,10 +23,13 @@ __alias() {
     alias restart="xrdb $HOME/.Xresources"
     alias pt="setxkbmap -model abnt2 -layout br -variant abnt2"
     alias en="setxkbmap -layout us -variant intl"
-    alias mail="vim -c Himalaya"
 }
 
 __func() {    
+    nchat() {
+        ESCDELAY=25 command nchat "$@"
+    }
+
     bc() {
         if ! command -v bc > /dev/null 2>&1; then
             echo "Error: missing bc."
@@ -62,10 +65,28 @@ __func() {
         ${BROWSER:-firefox} localhost:$1/$2 & disown
     }
 
+    nchat() {
+        ESCDELAY=25 command nchat "$@"
+    }
+
+    ai() {
+        local bin
+        bin=$(command -v opencode) || {
+            echo "oc: opencode not found"
+            return 1
+        }
+        xterm -name opencode -e "$bin" "$@" & disown && exit
+    }
+
+    rust() {
+        rustc -C opt-level=3 -C strip=debuginfo --edition=2021 $1 -o $2
+    }
+
 }
 
 __tools() {
     source ~/local/bash/bash.ignore
+    source ~/local/compl/*
 }
 
 __sec() {

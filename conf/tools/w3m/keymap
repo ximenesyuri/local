@@ -1,0 +1,97 @@
+# ==============================================================================
+# EXIT & BUFFER CONTROLS (Instant quit like a pager/TUI)
+# ==============================================================================
+keymap q        EXIT
+keymap Q        QUIT
+keymap ZZ       EXIT
+keymap ZQ       EXIT
+keymap H        BACK
+keymap L        NEXT
+keymap u        UNDO
+keymap C-r      REDO
+
+# Disable Backspace
+keymap C-h      NULL
+keymap DEL      NULL
+
+# ==============================================================================
+# VIM / CONCORD NAVIGATION & SCROLLING
+# ==============================================================================
+keymap j        MOVE_DOWN1
+keymap k        MOVE_UP1
+keymap h        MOVE_LEFT1
+keymap l        MOVE_RIGHT1
+keymap DOWN     MOVE_DOWN1
+keymap UP       MOVE_UP1
+keymap LEFT     MOVE_LEFT1
+keymap RIGHT    MOVE_RIGHT1
+
+keymap C-e      UP
+keymap C-y      DOWN
+keymap C-d      NEXT_HALF_PAGE
+keymap C-u      PREV_HALF_PAGE
+keymap C-f      NEXT_PAGE
+keymap C-b      PREV_PAGE
+keymap SPC      NEXT_PAGE
+keymap b        PREV_PAGE
+
+keymap gg       BEGIN
+keymap G        END
+keymap 0        LINE_BEGIN
+keymap ^        LINE_BEGIN
+keymap $        LINE_END
+
+# Wrap at 80 columns (W) and restore full terminal width (R)
+keymap W        COMMAND "SHELL 'tput cols > /tmp/w3m_cols && stty cols 80'; RESHAPE"
+keymap K        COMMAND "SHELL 'stty cols $(cat /tmp/w3m_cols 2>/dev/null || echo 120)'; RESHAPE"
+
+# ==============================================================================
+# TEXT SELECTION & CLIPBOARD (requires patched w3m)
+# ==============================================================================
+# Shift+arrow extends a character-wise selection from the anchor.
+# The patched w3m maps xterm's Shift+arrow sequences (CSI 1;2A..D) to the
+# internal EscD keys 90-93 used below.
+keymap M-[90~   SELECT_UP
+keymap M-[91~   SELECT_DOWN
+keymap M-[92~   SELECT_RIGHT
+keymap M-[93~   SELECT_LEFT
+# Copy the selection (or the word under the cursor when nothing is selected).
+keymap C-c      COPY_SELECTION
+
+# ==============================================================================
+# LINKS, URL HINTS & CLIPBOARD YANKING
+# ==============================================================================
+keymap TAB      NEXT_LINK
+keymap ESC-TAB  PREV_LINK
+keymap [        LINK_BEGIN
+keymap ]        LINK_END
+
+# Press 'f' to jump to numbered link hints ([1], [2], ...) without following
+keymap f        COMMAND "RESHAPE ; LINK_BEGIN"
+keymap F        COMMAND "RESHAPE ; LINK_BEGIN ; TAB_LINK"
+
+# Follow link in w3m or open in external browser
+keymap RET      GOTO_LINK
+keymap o        EXTERN_LINK
+keymap O        EXTERN
+
+# Convert all plain-text URLs and email addresses in the email body into links
+keymap m        COMMAND "MARK_URL ; MARK_MID"
+keymap :        COMMAND "MARK_URL ; MARK_MID"
+
+# Yank link under cursor (yu) or current file/URL (yy) to system clipboard
+keymap yu       EXTERN_LINK "printf '%s' | xclip -selection clipboard 2>/dev/null || printf '%s' | wl-copy 2>/dev/null"
+keymap yy       EXTERN      "printf '%s' | xclip -selection clipboard 2>/dev/null || printf '%s' | wl-copy 2>/dev/null"
+keymap p        PEEK_LINK
+keymap P        PEEK
+
+# ==============================================================================
+# SEARCH & VIEW
+# ==============================================================================
+keymap /        ISEARCH
+keymap ?        ISEARCH_BACK
+keymap n        SEARCH_NEXT
+keymap N        SEARCH_PREV
+keymap v        VIEW
+keymap =        INFO
+keymap C-l      REDRAW

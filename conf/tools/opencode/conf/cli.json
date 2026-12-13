@@ -1,0 +1,22 @@
+{
+  "$schema": "https://opencode.ai/v2/cli.json",
+  "theme": {
+    "name": "github"
+  },
+  "mouse": true,
+  
+  "terminal": {
+    "title": true,
+    "copy": "select"
+  },
+  "keybinds": {
+    "session.line.up": "ctrl+k",
+    "session.line.down": ["ctrl+j", "linefeed"],
+    "session.tab.close": ["ctrl+q"],
+    "session.new": ["ctrl+n"],
+    "input.undo": ["ctrl+z"],
+    "input.delete.word.backward": ["ctrl+w"],
+    "model.list": ["ctrl+]"],
+    "terminal.suspend": "none"
+  }
+}

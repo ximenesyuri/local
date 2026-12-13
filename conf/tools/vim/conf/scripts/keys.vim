@@ -112,10 +112,10 @@
     vnoremap <c-c> "+yi
     vnoremap <leader>c "+yi
 "> 'crtl+v' or ',v' to paste
-    nnoremap <c-v> "+pi
-    nnoremap <leader>v "+pi
-    inoremap <c-v> <esc> "+pi
-    inoremap <leader>v <esc> "+pi
+    nnoremap <silent> <c-v> "+pa
+    nnoremap <silent> <leader>v "+pa
+    inoremap <silent> <c-v> <C-r><C-o>+
+    inoremap <silent> <leader>v <C-r><C-o>+
 
 " COMMENT
 " > include builtin comment plugin (Vim 8+)
@@ -147,7 +147,7 @@
 
 " COMPLETION
 "> '/' to trigger omni file completion
-    inoremap / /<C-x><C-f>
+    inoremap <expr> / (&paste \|\| pumvisible()) ? '/' : '/<C-x><C-f>'
     set shortmess+=c
 
 " WINDOWS, TABS, BUFFERS and TABLINES

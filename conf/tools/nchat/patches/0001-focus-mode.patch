@@ -1,0 +1,318 @@
+diff --git a/src/uikeyconfig.cpp b/src/uikeyconfig.cpp
+index 587d50c..0bbd9de 100644
+--- a/src/uikeyconfig.cpp
++++ b/src/uikeyconfig.cpp
+@@ -191,6 +191,8 @@ void UiKeyConfig::Init(bool p_MapKeys)
+   {
+     { "cancel", "KEY_CTRLC" },
+     { "clear", "KEY_CTRLC" },
++    { "close_composer", "KEY_CTRL[" },
++    { "start_composer", "i" },
+     { "quit", "KEY_CTRLQ" },
+     { "left", "KEY_LEFT" },
+     { "right", "KEY_RIGHT" },
+diff --git a/src/uilistview.cpp b/src/uilistview.cpp
+index cad8a4a..4a4d973 100644
+--- a/src/uilistview.cpp
++++ b/src/uilistview.cpp
+@@ -57,6 +57,7 @@ void UiListView::Draw()
+   static int colorPairSelected = hasColorSelected ? UiColorConfig::GetColorPair("list_color_selected") : colorPair;
+ 
+   int index = std::max(0, m_Model->GetCurrentChatIndexLocked());
++  const bool listFocused = m_Model->GetListFocusLocked();
+   const std::vector<std::pair<std::string, std::string>>& p_ChatVec = m_Model->GetChatVecLocked();
+ 
+   const bool emojiEnabled = m_Model->GetEmojiEnabledLocked();
+@@ -83,7 +84,7 @@ void UiListView::Draw()
+     int last = std::min((height + offset), count);
+     for (int i = offset; i < last; ++i)
+     {
+-      if (i == index)
++      if ((i == index) && listFocused)
+       {
+         wattroff(m_PaddedWin, attribute);
+         wattron(m_PaddedWin, attributeSelected);
+@@ -104,7 +105,7 @@ void UiListView::Draw()
+       std::wstring wname = StrUtil::TrimPadWString(StrUtil::ToWString(name), m_PaddedW);
+ 
+       // selected color takes precedence over unread color for the highlighted row
+-      const bool useUnreadColor = unreads[i] && !((i == index) && hasColorSelected);
++      const bool useUnreadColor = unreads[i] && !((i == index) && listFocused && hasColorSelected);
+       if (useUnreadColor)
+       {
+         wattroff(m_PaddedWin, colorPair);
+@@ -126,7 +127,7 @@ void UiListView::Draw()
+         wattron(m_PaddedWin, colorPair);
+       }
+ 
+-      if (i == index)
++      if ((i == index) && listFocused)
+       {
+         wattroff(m_PaddedWin, attributeSelected);
+         wattron(m_PaddedWin, attribute);
+diff --git a/src/uimodel.cpp b/src/uimodel.cpp
+index 19c0746..af91eee 100644
+--- a/src/uimodel.cpp
++++ b/src/uimodel.cpp
+@@ -348,7 +348,7 @@ void UiModel::Impl::EntryKeyHandler(wint_t p_Key)
+   {
+     entryPos = StrUtil::NextCursorPos(entryStr, entryPos);
+   }
+-  else if ((p_Key == keyBackspace) || (p_Key == keyBackspaceAlt))
++  else if ((p_Key == keyBackspace) || (p_Key == keyBackspaceAlt) || (p_Key == 8))
+   {
+     if (entryPos > 0)
+     {
+@@ -446,6 +446,137 @@ void UiModel::Impl::EntryKeyHandler(wint_t p_Key)
+   UpdateEntry();
+ }
+ 
++bool UiModel::Impl::FocusKeyHandler(wint_t p_Key)
++{
++  static wint_t keyLeft = UiKeyConfig::GetKey("left");
++  static wint_t keyUp = UiKeyConfig::GetKey("up");
++  static wint_t keyDown = UiKeyConfig::GetKey("down");
++  static wint_t keyOk = UiKeyConfig::GetKey("ok");
++  static wint_t keyStartComposer = UiKeyConfig::GetKey("start_composer");
++  static wint_t keyCloseComposer = UiKeyConfig::GetKey("close_composer");
++
++  if (m_Focus == Focus::Entry)
++  {
++    if (p_Key == keyCloseComposer)
++    {
++      if (GetEditMessageActive())
++      {
++        OnKeyCancel();
++      }
++      else
++      {
++        SetFocus(Focus::History);
++      }
++
++      return true;
++    }
++
++    return false;
++  }
++
++  AnyUserKeyInput();
++
++  if (p_Key == keyStartComposer)
++  {
++    SetFocus(Focus::Entry);
++    return true;
++  }
++
++  if (m_Focus == Focus::List)
++  {
++    if (p_Key == keyUp)
++    {
++      OnKeyPrevChat();
++    }
++    else if (p_Key == keyDown)
++    {
++      OnKeyNextChat();
++    }
++    else if (p_Key == keyLeft)
++    {
++      SetFocus(Focus::History);
++    }
++    else if (p_Key == keyOk)
++    {
++      SetFocus(Focus::History);
++    }
++
++    return true;
++  }
++
++  // Focus::History
++  if (p_Key == keyLeft)
++  {
++    SetFocus(Focus::List);
++  }
++  else if (p_Key == keyUp)
++  {
++    FocusSelectMessage(true);
++  }
++  else if (p_Key == keyDown)
++  {
++    FocusSelectMessage(false);
++  }
++
++  return true;
++}
++
++void UiModel::Impl::FocusSelectMessage(bool p_Up)
++{
++  const std::string& profileId = m_CurrentChat.first;
++  const std::string& chatId = m_CurrentChat.second;
++  const int messageCount = m_Messages[profileId][chatId].size();
++  if (messageCount == 0) return;
++
++  int& messageOffset = m_MessageOffset[profileId][chatId];
++
++  if (p_Up)
++  {
++    if (!GetSelectMessageActive())
++    {
++      SetSelectMessageActive(true);
++    }
++    else
++    {
++      messageOffset = std::min(messageOffset + 1, messageCount - 1);
++    }
++  }
++  else if (GetSelectMessageActive())
++  {
++    if (messageOffset > 0)
++    {
++      --messageOffset;
++    }
++    else
++    {
++      SetSelectMessageActive(false);
++    }
++  }
++
++  RequestMessagesCurrentChat();
++  UpdateHistory();
++}
++
++void UiModel::Impl::SetFocus(Focus p_Focus)
++{
++  if (m_Focus == p_Focus) return;
++
++  m_Focus = p_Focus;
++  m_View->SetListDirty(true);
++  m_View->SetHistoryDirty(true);
++  m_View->SetEntryDirty(true);
++}
++
++bool UiModel::Impl::GetListFocus()
++{
++  return m_Focus == Focus::List;
++}
++
++bool UiModel::Impl::GetEntryFocus()
++{
++  return m_Focus == Focus::Entry;
++}
++
+ void UiModel::Impl::SetTyping(const std::string& p_ProfileId, const std::string& p_ChatId, bool p_IsTyping)
+ {
+   static const bool typingStatusShare = UiConfig::GetBool("typing_status_share");
+@@ -3698,6 +3829,7 @@ void UiModel::Impl::StartEditMsg(const std::string& p_ProfileId, const std::stri
+   entryStr = wtext;
+   entryPos = wtext.size();
+ 
++  SetFocus(Focus::Entry);
+   UpdateEntry();
+ }
+ 
+@@ -3741,6 +3873,7 @@ void UiModel::Impl::SaveEditMessage()
+   SetEditMessageActive(false);
+ 
+   Clear(false /*p_AllowUndo*/);
++  SetFocus(Focus::History);
+ }
+ 
+ void UiModel::Impl::OnKeyCancel()
+@@ -4981,7 +5114,10 @@ void UiModel::KeyHandler(wint_t p_Key)
+   else
+   {
+     std::unique_lock<owned_mutex> lock(m_ModelMutex);
+-    GetImpl().EntryKeyHandler(p_Key);
++    if (!GetImpl().FocusKeyHandler(p_Key))
++    {
++      GetImpl().EntryKeyHandler(p_Key);
++    }
+   }
+ }
+ 
+@@ -5227,6 +5363,18 @@ std::wstring UiModel::GetEntryStrLocked()
+   return GetImpl().GetEntryStr();
+ }
+ 
++bool UiModel::GetEntryFocusLocked()
++{
++  nc_assert(m_ModelMutex.owns_lock());
++  return GetImpl().GetEntryFocus();
++}
++
++bool UiModel::GetListFocusLocked()
++{
++  nc_assert(m_ModelMutex.owns_lock());
++  return GetImpl().GetListFocus();
++}
++
+ int UiModel::GetHelpOffsetLocked()
+ {
+   nc_assert(m_ModelMutex.owns_lock());
+diff --git a/src/uimodel.h b/src/uimodel.h
+index 8031459..6e5e1d0 100644
+--- a/src/uimodel.h
++++ b/src/uimodel.h
+@@ -26,6 +26,13 @@ private:
+   class Impl
+   {
+   public:
++    enum class Focus
++    {
++      List,
++      History,
++      Entry
++    };
++
+     Impl(UiModel* p_UiModel);
+     virtual ~Impl();
+ 
+@@ -44,6 +51,11 @@ private:
+     void SendMessage();
+     void OnKeyOtherCommandsHelp();
+     void EntryKeyHandler(wint_t p_Key);
++    bool FocusKeyHandler(wint_t p_Key);
++    void FocusSelectMessage(bool p_Up);
++    void SetFocus(Focus p_Focus);
++    bool GetListFocus();
++    bool GetEntryFocus();
+     void SetTyping(const std::string& p_ProfileId, const std::string& p_ChatId, bool p_IsTyping);
+ 
+     void OnKeyNextChat();
+@@ -306,6 +318,7 @@ private:
+     bool m_MessageDialogActive = false;
+     bool m_EditMessageActive = false;
+     bool m_FindMessageActive = false;
++    Focus m_Focus = Focus::History;
+ 
+     bool m_TriggerTerminalBell = false;
+     bool m_HomeFetchAll = false;
+@@ -371,6 +384,8 @@ public:
+   bool GetEmojiEnabledLocked();
+   int GetEntryPosLocked();
+   std::wstring GetEntryStrLocked();
++  bool GetEntryFocusLocked();
++  bool GetListFocusLocked();
+   int GetHelpOffsetLocked();
+   int64_t GetLastMessageTimeLocked(const std::string& p_ProfileId, const std::string& p_ChatId);
+   bool GetListDialogActiveLocked();
+diff --git a/src/uiview.cpp b/src/uiview.cpp
+index 715247f..7acaaf2 100644
+--- a/src/uiview.cpp
++++ b/src/uiview.cpp
+@@ -15,6 +15,7 @@
+ #include "uikeyconfig.h"
+ #include "uilistborderview.h"
+ #include "uilistview.h"
++#include "uimodel.h"
+ #include "uiscreen.h"
+ #include "uistatusview.h"
+ #include "uitopview.h"
+@@ -124,7 +125,7 @@ void UiView::Draw()
+ 
+   // Views only stage their updates (wnoutrefresh), flush all in one go to avoid partially drawn frames
+   doupdate();
+-  curs_set(1);
++  curs_set(m_UiModel->GetEntryFocusLocked() ? 1 : 0);
+ }
+ 
+ void UiView::TerminalBell()
